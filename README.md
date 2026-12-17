@@ -115,7 +115,7 @@ transfer was executed: `DELIVERED`, or `FAILED` and recoverable by the payee wit
 
 https://matchpool.cristhedev.com ([`app/`](app/)) reads finalized state and treats a write as done only when it is `FINALIZED` with `FINISHED_WITH_RETURN`
 and reading the contract back shows the change. GEN amounts use BigInt only. Bets appear only before kickoff; "read the page" only before the
-deadline; a claim button only for bets the contract would pay. `node app/check-actions.mjs app/index.html` (CI) asserts the controls per match state, time and bet.
+deadline; a claim button only for bets the contract would pay. `node app/check-actions.mjs app/index.html` (CI) asserts the controls per match state, time and bet. Claimed and delivered are shown apart: a paid bet reads as delivered only once its payout settles `DELIVERED`; a `FAILED` one shows as recoverable by the bettor.
 
 ## API
 

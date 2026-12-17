@@ -43,7 +43,7 @@
 
 <div class="w"><div class="stats" id="stats">
   <div class="stat"><b>–</b><span>Matches</span></div><div class="stat"><b>–</b><span>Resolved</span></div>
-  <div class="stat"><b>–</b><span>Staked (GEN)</span></div><div class="stat"><b>–</b><span>Paid out (GEN)</span></div>
+  <div class="stat"><b>–</b><span>Staked (GEN)</span></div><div class="stat"><b>–</b><span>Claimed (GEN)</span></div><div class="stat"><b>–</b><span>Delivered (GEN)</span></div>
 </div></div>
 
 <section class="sec" id="how"><div class="w">
@@ -125,7 +125,7 @@ import { contract, wireWallet, send, status, gen, toWei, esc, short, $, EXPLORER
 const ADDR = "0x0EE28dDEd47358271EdD54c1F459c70c4e3e176E";
 const db = contract(ADDR);
 const B = BigInt;
-let me = null, items = [], view = { id: null, bets: [], payouts: [], pnext: 0 };
+let me = null, items = [], pays = {}, view = { id: null, bets: [], payouts: [], pnext: 0 };
 const when = (ts) => ts ? new Date(ts * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC" : "–";
 const addr = (a) => `<a class="mono" href="${EXPLORER}/address/${esc(a)}">${esc(short(a))}</a>${me && a.toLowerCase() === me.toLowerCase() ? " (you)" : ""}`;
 const cls = { OPEN: "", RESOLVED: "ok", VOID: "bad" };
@@ -136,8 +136,9 @@ async function load(openId) {
     const all = [];
     for (let s = 0; s !== null; ) { const r = await db.read("get_matches", [s, 50]); all.push(...r.items); s = r.next; }
     items = all.reverse();
+    pays = await betPayouts();
     const sum = (f) => gen(items.reduce((t, m) => t + B(f(m)), 0n));
-    $("#stats").innerHTML = [[items.length, "Matches"], [items.filter((m) => m.status === "RESOLVED").length, "Resolved"], [sum((m) => m.pool), "Staked (GEN)"], [sum((m) => m.paid), "Paid out (GEN)"]]
+    $("#stats").innerHTML = [[items.length, "Matches"], [items.filter((m) => m.status === "RESOLVED").length, "Resolved"], [sum((m) => m.pool), "Staked (GEN)"], [sum((m) => m.paid), "Claimed (GEN)"], [delivered(Object.values(pays)), "Delivered (GEN)"]]
       .map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
     $("#matches").innerHTML = items.length ? items.map((m) => `<a class="item" href="#match-${m.id}" data-id="${m.id}">
       <div><b>${esc(m.home)} v ${esc(m.away)}</b><small>#${m.id} · ${m.score ? esc(m.score) + " · " : ""}${m.status.toLowerCase()} · ${gen(m.pool)} GEN</small></div></a>`).join("")
@@ -148,6 +149,15 @@ async function load(openId) {
     $("#matches").innerHTML = `<p class="empty">Could not read the contract: ${esc(e.message)}</p>`;
   }
 }
+// Bet id -> its prize or refund payout. A claimed bet counts as delivered only once settle_payout says so;
+// a FAILED transfer leaves the bettor a recoverable credit.
+// ponytail: reads every payout on each load; index by bet on-chain if payouts grow past a few thousand.
+async function betPayouts() {
+  const out = {};
+  for (let s = 0; s !== null; ) { const r = await db.read("get_payouts", [s, 50, false]); r.items.forEach((p) => { if (p.kind === "prize" || p.kind === "refund") out[p.ref] = p; }); s = r.next; }
+  return out;
+}
+const delivered = (ps) => gen(ps.filter((p) => p?.status === "DELIVERED").reduce((t, p) => t + B(p.amount), 0n));
 async function morePayouts() { const r = await db.read("get_payouts", [view.pnext, 20, true]); view.payouts.push(...r.items); view.pnext = r.next; }
 async function open(id) {
   view = { id, bets: [], payouts: [], pnext: 0 };
@@ -174,7 +184,13 @@ function bets(m, now) {
   if (!view.bets.length) return `<p class="hint">No bets yet.</p>`;
   const label = { prize: "Pay winnings", refund: "Refund", last: "Read once more, then pay" };
   return `<div class="tbl"><table><tbody>${view.bets.map((b) => { const c = claimable(m, b, now);
-    return `<tr><td class="num mut">#${b.id}</td><td>${esc(b.outcome)} · ${gen(b.amount)} GEN · ${addr(b.bettor)}</td><td class="r">${b.status === "PAID" ? `paid ${gen(b.payout)} GEN` : me && c ? `<button class="ghost" data-act="claim" data-arg="${b.id}">${label[c]}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
+    return `<tr><td class="num mut">#${b.id}</td><td>${esc(b.outcome)} · ${gen(b.amount)} GEN · ${addr(b.bettor)}</td><td class="r">${b.status === "PAID" ? betState(b, pays[b.id]) : me && c ? `<button class="ghost" data-act="claim" data-arg="${b.id}">${label[c]}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
+}
+
+function betState(b, p) {
+  if (p?.status === "DELIVERED") return `<span class="tag ok">delivered</span> ${gen(b.payout)} GEN`;
+  if (p?.status === "FAILED") return `<span class="tag bad">transfer failed</span> <small class="mut">recoverable by the bettor</small>`;
+  return `<span class="tag">claimed</span> ${gen(b.payout)} GEN <small class="mut">transfer not settled yet</small>`;
 }
 
 function board(m) {
@@ -196,7 +212,7 @@ async function show() {
     <p>Result from <a href="${esc(m.url)}" rel="noopener nofollow">this page ↗</a> on ${esc(m.source_name || m.source)}</p></div></div>
     <div class="mini">
       <div><span>Pot</span><b>${gen(m.pool)} GEN</b></div>
-      <div><span>Paid</span><b>${gen(m.paid)} GEN</b></div>
+      <div><span>Claimed / delivered</span><b>${gen(m.paid)} / ${delivered(view.bets.map((b) => pays[b.id]))} GEN</b></div>
       <div><span>Kickoff (bets close)</span><b>${when(m.kickoff)}</b></div>
       <div><span>Result deadline</span><b>${when(m.resolve_by)}</b></div>
     </div>
