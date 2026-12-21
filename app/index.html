@@ -92,6 +92,8 @@
           <label>Home team (as the league prints it)<input name="home" pattern="[A-Za-z0-9][A-Za-z0-9 .&amp;'\-]{1,59}" required placeholder="Northbridge FC"></label>
           <label>Away team<input name="away" pattern="[A-Za-z0-9][A-Za-z0-9 .&amp;'\-]{1,59}" required placeholder="Eastfield United"></label>
         </div>
+        <label>Fixture date, as the page lists the match<input name="date" type="date" required></label>
+        <p class="hint">The same teams meet more than once: only the page's entry for this date decides the match.</p>
         <label>The page that will publish the result<input name="url" type="url" pattern="https://.{3,300}" required placeholder="https://league.example/results/matchday-14"></label>
         <p class="hint">On an approved official host: <span id="sources">…</span>. Validators read it now: the match must still be scheduled.</p>
         <div class="row">
@@ -122,7 +124,7 @@
 
 <script type="module">
 import { contract, wireWallet, send, status, gen, toWei, esc, short, $, EXPLORER, payingTx, finalizeTx } from "./gl.js";
-const ADDR = "0x0EE28dDEd47358271EdD54c1F459c70c4e3e176E";
+const ADDR = "0x4b38933422b6d512edA1a787d3546e6db27cd8A8";
 const db = contract(ADDR);
 const B = BigInt;
 let me = null, items = [], pays = {}, view = { id: null, bets: [], payouts: [], pnext: 0 };
@@ -141,7 +143,7 @@ async function load(openId) {
     $("#stats").innerHTML = [[items.length, "Matches"], [items.filter((m) => m.status === "RESOLVED").length, "Resolved"], [sum((m) => m.pool), "Staked (GEN)"], [sum((m) => m.paid), "Claimed (GEN)"], [delivered(Object.values(pays)), "Delivered (GEN)"]]
       .map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
     $("#matches").innerHTML = items.length ? items.map((m) => `<a class="item" href="#match-${m.id}" data-id="${m.id}">
-      <div><b>${esc(m.home)} v ${esc(m.away)}</b><small>#${m.id} · ${m.score ? esc(m.score) + " · " : ""}${m.status.toLowerCase()} · ${gen(m.pool)} GEN</small></div></a>`).join("")
+      <div><b>${esc(m.home)} v ${esc(m.away)}</b><small>#${m.id} · ${esc(m.date)} · ${m.score ? esc(m.score) + " · " : ""}${m.status.toLowerCase()} · ${gen(m.pool)} GEN</small></div></a>`).join("")
       : `<p class="empty">No matches yet.</p>`;
     const h = location.hash.match(/^#match-(\d+)$/), id = openId ?? (h ? Number(h[1]) : null);
     if (items.length) await open(Number.isInteger(id) && items.some((m) => m.id === id) ? id : items[0].id);
@@ -209,7 +211,7 @@ async function show() {
   const el = $("#detail"), now = Math.floor(Date.now() / 1000);
   el.hidden = false;
   el.innerHTML = `<div class="dhead"><div><small>Match #${m.id} · opened ${when(m.at)} by ${addr(m.organizer)}</small><h2>${esc(m.home)} v ${esc(m.away)} <span class="tag ${cls[m.status]}">${m.status.toLowerCase()}</span></h2>
-    <p>Result from <a href="${esc(m.url)}" rel="noopener nofollow">this page ↗</a> on ${esc(m.source_name || m.source)}</p></div></div>
+    <p>Fixture of ${esc(m.date)}, result from <a href="${esc(m.url)}" rel="noopener nofollow">this page ↗</a> on ${esc(m.source_name || m.source)}</p></div></div>
     <div class="mini">
       <div><span>Pot</span><b>${gen(m.pool)} GEN</b></div>
       <div><span>Claimed / delivered</span><b>${gen(m.paid)} / ${delivered(view.bets.map((b) => pays[b.id]))} GEN</b></div>
@@ -269,7 +271,7 @@ $("#create").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const f = ev.target, n = items.length, ts = (x) => Math.floor(new Date(x.value).getTime() / 1000);
   try {
-    const args = [f.home.value.trim(), f.away.value.trim(), f.url.value.trim(), ts(f.kickoff), ts(f.resolve)];
+    const args = [f.home.value.trim(), f.away.value.trim(), f.date.value, f.url.value.trim(), ts(f.kickoff), ts(f.resolve)];
     if (await send(db, "Open match", "open_match", args, 0n, async () => (await db.read("get_matches", [0, 1])).total === n + 1)) { f.reset(); load(n); }
   } catch (err) { status(err.message, true); }
 });
@@ -279,6 +281,6 @@ load();
 </script>
 <footer><div class="w">
   <a class="brand" href="#top"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="logo.svg#m"/></svg><span>Match<em>Pool</em></span></a>
-  <nav><a href="https://github.com/cris-the-dev/genlayer-matchpool#readme">Docs</a><a href="https://github.com/cris-the-dev/genlayer-matchpool">GitHub</a><a href="https://explorer-bradbury.genlayer.com/address/0x0EE28dDEd47358271EdD54c1F459c70c4e3e176E">Contract</a><a href="https://genlayer.com">Built on GenLayer</a></nav>
+  <nav><a href="https://github.com/cris-the-dev/genlayer-matchpool#readme">Docs</a><a href="https://github.com/cris-the-dev/genlayer-matchpool">GitHub</a><a href="https://explorer-bradbury.genlayer.com/address/0x4b38933422b6d512edA1a787d3546e6db27cd8A8">Contract</a><a href="https://genlayer.com">Built on GenLayer</a></nav>
 </div></footer>
 </body></html>

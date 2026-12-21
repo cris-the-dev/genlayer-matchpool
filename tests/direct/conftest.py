@@ -181,16 +181,21 @@ URL = "https://league.example/results/2030-r1"
 HOME, AWAY = "Northbridge FC", "Eastfield United"
 STAKE = 10**16
 LLM = r"official results page to see what it says about one football match"
-LINE = "Northbridge FC 2-1 Eastfield United (FT)"
-SCHEDULED = "<html><body><h1>Round 1</h1><p>Northbridge FC v Eastfield United, Saturday 15:00</p></body></html>"
-FINAL = f"<html><body><h1>Round 1 results</h1><p>{LINE}</p><p>Westport 0-0 Southvale (FT)</p></body></html>"
-VOIDED = "<html><body><h1>Round 1</h1><p>Northbridge FC v Eastfield United: match postponed, waterlogged pitch.</p></body></html>"
+# Match 0 kicks off on 2030-01-03 (the fixture opens 2030-01-01 10:00 UTC, kickoff two days on).
+DATE = "2030-01-03"
+LINE = "Thursday 3 January 2030 Northbridge FC 2-1 Eastfield United (FT)"
+POSTPONED = "Thursday 3 January 2030 Northbridge FC v Eastfield United: match postponed, waterlogged pitch."
+# The same teams met earlier in the season: a genuine final score, for another fixture.
+EARLIER = "Saturday 6 October 2029 Northbridge FC 3-0 Eastfield United (FT)"
+SCHEDULED = f"<html><body><h1>Fixtures and results</h1><p>{EARLIER}</p><p>Thursday 3 January 2030 Northbridge FC v Eastfield United, 15:00</p></body></html>"
+FINAL = f"<html><body><h1>Fixtures and results</h1><p>{EARLIER}</p><p>{LINE}</p><p>Thursday 3 January 2030 Westport 0-0 Southvale (FT)</p></body></html>"
+VOIDED = f"<html><body><h1>Fixtures and results</h1><p>{EARLIER}</p><p>{POSTPONED}</p></body></html>"
 
 def page(vm, answer="scheduled", h=0, a=0, body=None, status=200, quote=None, reason="The page says so."):
     """The results page, and the LLM's answer, for leader and validators."""
     vm.clear_mocks()
     body = body or {"final": FINAL, "void": VOIDED}.get(answer, SCHEDULED)
-    q = quote if quote is not None else {"final": LINE, "void": "match postponed, waterlogged pitch"}.get(answer, "")
+    q = quote if quote is not None else {"final": LINE, "void": POSTPONED}.get(answer, "")
     vm.mock_web(r"league\.example/results", {"status": status, "body": body})
     vm.mock_llm(LLM, json.dumps({"answer": answer, "home_goals": h, "away_goals": a, "quote": q, "reason": reason}))
 
@@ -200,12 +205,13 @@ def ts(iso):
 def now(vm):
     return ts(vm._datetime)
 
-def open_match(vm, c, who, home=HOME, away=AWAY, url=URL, kickoff=2, resolve=5, **kw):
-    """Kickoff in `kickoff` days, the result deadline in `resolve` days."""
+def open_match(vm, c, who, home=HOME, away=AWAY, url=URL, kickoff=2, resolve=5, date=None, **kw):
+    """Kickoff in `kickoff` days, the result deadline in `resolve` days; the fixture date defaults to the kickoff's UTC date."""
     page(vm, **kw)
     vm.sender = who
     tick(vm)
-    return c.open_match(home, away, url, now(vm) + kickoff * DAY, now(vm) + resolve * DAY)
+    k = now(vm) + kickoff * DAY
+    return c.open_match(home, away, date or datetime.utcfromtimestamp(k).strftime("%Y-%m-%d"), url, k, now(vm) + resolve * DAY)
 
 def bet(vm, c, who, outcome, value=STAKE, mid=0, **kw):
     page(vm, **kw)

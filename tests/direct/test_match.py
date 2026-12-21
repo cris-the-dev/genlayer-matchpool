@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.direct.conftest import AWAY, DAY, HOME, LINE, STAKE, bet, chain_balance, open_match, page, tick, to_hex
+from tests.direct.conftest import AWAY, DATE, DAY, EARLIER, HOME, LINE, STAKE, bet, chain_balance, open_match, page, tick, to_hex
 
 def check(vm, c, answer="scheduled", h=0, a=0, mid=0, **kw):
     page(vm, answer, h, a, **kw)
@@ -49,6 +49,9 @@ def test_only_the_owner_approves_sources(mp, direct_vm, direct_alice, direct_bob
         ({"url": "https://fan.example/x"}, "not an approved source"),
         ({"url": "https://league.example.evil/x"}, "not an approved source"),
         ({"url": "http://league.example/x"}, "https url"),
+        ({"date": "2029-10-06"}, "fixture date"),
+        ({"date": "3 January 2030"}, "fixture date"),
+        ({"date": "2030-02-30"}, "fixture date"),
     ],
 )
 def test_open_validation(kw, msg, mp, direct_vm, direct_bob):
@@ -85,7 +88,7 @@ def test_winners_share_the_pool_pro_rata(mp, direct_vm, direct_alice, direct_bob
 
 def test_a_draw(mp, direct_vm, direct_bob, direct_charlie, ledger):
     book(direct_vm, mp, (direct_bob, "draw", STAKE), (direct_charlie, "home", STAKE))
-    check(direct_vm, mp, "final", 1, 1, body=f"<p>Northbridge FC 1-1 Eastfield United (FT)</p>", quote="Northbridge FC 1-1 Eastfield United")
+    check(direct_vm, mp, "final", 1, 1, body="<p>3 Jan 2030</p><p>Northbridge FC 1-1 Eastfield United (FT)</p>", quote="3 Jan 2030 Northbridge FC 1-1 Eastfield United")
     assert mp.get_match(0)["outcome"] == "draw" and claim(direct_vm, mp, 0) == 2 * STAKE
 
 def test_nobody_on_the_result_refunds_everyone(mp, direct_vm, direct_bob, direct_charlie, ledger):
@@ -148,7 +151,27 @@ def test_validator_checks_score_and_quote(mp, direct_vm):
     assert direct_vm.run_validator(leader_result={**stored, "away_goals": 2}) is False
     assert direct_vm.run_validator(leader_result={**stored, "answer": "void"}) is False
     assert direct_vm.run_validator(leader_result={**stored, "quote": "Westport 0-0 Southvale (FT)"}) is False
-    assert direct_vm.run_validator(leader_result={**stored, "quote": "northbridge fc  2-1 EASTFIELD united"}) is True
+    assert direct_vm.run_validator(leader_result={**stored, "quote": "thursday 3 january 2030  northbridge fc  2-1 EASTFIELD united"}) is True
+    assert direct_vm.run_validator(leader_result={**stored, "quote": "Northbridge FC 2-1 Eastfield United (FT)"}) is False  # no date
+
+def test_an_earlier_meeting_of_the_same_teams_never_decides_the_match(mp, direct_vm, direct_bob, ledger):
+    """The page also lists the 3-0 from October: a reading quoting it is refused, by the leader and by validators."""
+    book(direct_vm, mp, (direct_bob, "home", STAKE))
+    with direct_vm.expect_revert("fixture date"):
+        check(direct_vm, mp, "final", 3, 0, quote=EARLIER)
+    with direct_vm.expect_revert("fixture date"):
+        check(direct_vm, mp, "final", 2, 1, quote="Northbridge FC 2-1 Eastfield United (FT)")
+    assert mp.get_match(0)["status"] == "OPEN" and ledger.transfers == []
+    check(direct_vm, mp, "final", 2, 1)
+    stored = direct_vm._captured_validators[-1][0]
+    assert direct_vm.run_validator(leader_result={**stored, "home_goals": 3, "away_goals": 0, "quote": EARLIER}) is False
+    m = mp.get_match(0)
+    assert (m["status"], m["date"], m["score"]) == ("RESOLVED", DATE, "2-1")
+
+def test_a_void_must_be_for_the_fixture_date(mp, direct_vm):
+    with direct_vm.expect_revert("fixture date"):
+        check(direct_vm, mp, "void", quote="Northbridge FC v Eastfield United: match postponed, waterlogged pitch.")
+    assert mp.get_match(0)["status"] == "OPEN"
 
 def test_an_unreadable_page_moves_nothing(mp, direct_vm, direct_bob):
     book(direct_vm, mp, (direct_bob, "home", STAKE))

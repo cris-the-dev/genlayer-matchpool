@@ -5,9 +5,9 @@
 //   GL_PK0=0x... GL_PK1=0x... GL_PK2=0x... SWAP="ssh ..." node tests/integration/bradbury.mjs build/match_pool.py [contract]
 //
 // GL_PK0 deploys with one approved host, the one serving evidence/ (EVIDENCE). Match 0 (Northbridge FC v
-// Eastfield United) takes 2 + 1 on home and 1 on away; match 1 (Harbour Town v Millvale Rovers) takes 1
-// on draw. A reading before the results says scheduled. `SWAP` is a shell command that publishes the
-// matchday results over round-14.html: 2-1 home, and match 1 postponed. The score is read with the
+// Eastfield United, fixture of 2026-12-21; the page also shows their earlier 3-0 meeting) takes 2 + 1 on home and 1 on away; match 1 (Harbour Town v Millvale Rovers) takes 1
+// on draw. A reading before the results says scheduled: the earlier meeting never decides the match. `SWAP` is a shell command that publishes the
+// matchday results over season.html: 2-1 home, and match 1 postponed. The score is read with the
 // line quoted and the page pinned; the home backers share the whole pool pro rata (the last takes the
 // remainder), the away bet is refused. A late bet on match 1 reads the page: postponed, VOID, stake
 // straight back; its earlier bet is refunded. A page with a final result, an unapproved host, an
@@ -21,7 +21,10 @@ import { testnetBradbury } from "genlayer-js/chains";
 const PRICE = 10n ** 14n;
 const EVIDENCE = process.env.EVIDENCE ?? "https://matchpool.cristhedev.com/evidence/";
 const HOST = new URL(EVIDENCE).host, ARGS = [new Map([[HOST, "Riverside Football League (evidence pages)"]])];
-const R14 = EVIDENCE + "round-14.html", R13 = EVIDENCE + "round-13.html";
+const R14 = EVIDENCE + "season.html", R13 = EVIDENCE + "round-13.html";
+// The pages list the fixtures of Monday 21 December 2026 (15:00 UTC) and, on season.html, an earlier
+// meeting of the same teams: Northbridge FC 3-0 Eastfield United on Saturday 24 October 2026.
+const DATE = "2026-12-21", KICK = Date.UTC(2026, 11, 21, 15) / 1000;
 const CONSENSUS_MAIN = testnetBradbury.consensusMainContract.address.toLowerCase();
 const T_FINALIZED = "0x24196ec40f90671b7144e716978686b4f3c7d6b00b23da3971ef2b52af27d87f";
 const PAYOUT_GAS = 100000n, PAYOUT_GAS_PRICE = 1000000000n;
@@ -163,14 +166,15 @@ const mid = Number((await read("get_matches", [0, 1])).total), bid = Number((awa
 const flat = async (url) => (await (await fetch(url, { cache: "no-store" })).text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").toLowerCase();
 const m = (i, ok) => settled("get_match", [mid + i], ok);
 const bet = (c, label, i, outcome, who, value = p) => ok(c, label, "bet", [mid + i, outcome], { value, payee: a(who) });
-const kick = now() + 12 * 3600, by = now() + 2 * 86400; // kickoff far enough out for the late bet: a run can take hours
+const kick = KICK, by = KICK + 2 * 86400;
+check(kick > now() + 4 * 3600, "kickoff far enough out for the late bet: a run takes hours");
 
 check(JSON.stringify(await read("get_sources")).includes(HOST), `${HOST} is the approved host`);
 await fails("only the owner approves hosts", c1, "approve a host as a bettor", "set_source", ["fan.cristhedev.com", "Fan"]);
-await fails("a fan-controlled page is refused", c1, "open on an unapproved host", "open_match", ["Northbridge FC", "Eastfield United", R14.replace(HOST, "fan.cristhedev.com"), kick, by]);
-await fails("a match already played is refused", c1, "open on matchday 13's result", "open_match", ["Westport Athletic", "Southvale City", R13, kick, by]);
-await ok(c0, `open match ${mid}: Northbridge FC v Eastfield United`, "open_match", ["Northbridge FC", "Eastfield United", R14, kick, by]);
-await ok(c0, `open match ${mid + 1}: Harbour Town v Millvale Rovers`, "open_match", ["Harbour Town", "Millvale Rovers", R14, kick, by]);
+await fails("a fan-controlled page is refused", c1, "open on an unapproved host", "open_match", ["Northbridge FC", "Eastfield United", DATE, R14.replace(HOST, "fan.cristhedev.com"), kick, by]);
+await fails("a match already played is refused", c1, "open on matchday 13's result", "open_match", ["Westport Athletic", "Southvale City", DATE, R13, kick, by]);
+await ok(c0, `open match ${mid}: Northbridge FC v Eastfield United`, "open_match", ["Northbridge FC", "Eastfield United", DATE, R14, kick, by]);
+await ok(c0, `open match ${mid + 1}: Harbour Town v Millvale Rovers`, "open_match", ["Harbour Town", "Millvale Rovers", DATE, R14, kick, by]);
 check((await m(1, (x) => !!x?.home)).status === "OPEN", "2 matches OPEN");
 
 await bet(c1, "GL_PK1 backs home with 2", 0, "home", a1, 2n * p);
@@ -178,9 +182,11 @@ await bet(c2, "GL_PK2 backs home with 1", 0, "home", a2);
 await bet(c0, "GL_PK0 backs away with 1", 0, "away", a0);
 await bet(c1, "GL_PK1 backs a draw in match 1", 1, "draw", a1);
 await fails("an outcome is home, draw or away", c2, "bet on 'over'", "bet", [mid, "over"], { value: p, payee: a(a2) });
+check((await flat(R14)).includes("northbridge fc 3-0 eastfield united"), "the page shows the earlier 3-0 meeting of the same teams");
+await fails("the fixture date must be on the kickoff's day", c1, "open with the earlier meeting's date", "open_match", ["Northbridge FC", "Eastfield United", "2026-10-24", R14, kick, by]);
 await ok(c2, "read match 0 before kickoff", "check", [mid]);
 let x = await m(0, (y) => y.pool === Number(4n * p));
-check(x.status === "OPEN" && x.pools.home === Number(3n * p), `scheduled: ${x.reason}`);
+check(x.status === "OPEN" && x.pools.home === Number(3n * p), `the earlier 3-0 does not decide it, scheduled: ${x.reason}`);
 await fails("no claim before the result or deadline", c2, "claim early", "claim", [bid], { payee: a(a1) });
 
 console.log("publishing the matchday results…");
